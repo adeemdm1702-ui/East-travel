@@ -1,0 +1,6 @@
+{
+  "name": "East Travel & Tourism — الشرق للخدمات السياحية",
+  "description": "Luxury travel agency platform with interactive booking portal and full SaaS internal management dashboard in Demo Mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+@theme {
+  /* Non-negotiable East Travel & Tourism brand palette */
+  --color-midnight: #061B45;
+  --color-midnight-deep: #041230;
+  --color-midnight-mid: #082356;
+  --color-royal: #0B3D78;
+  --color-royal-light: #124E96;
+  --color-royal-glow: #1B63B8;
+
+  --color-gold: #F4B52B;
+  --color-gold-deep: #D29612;
+  --color-orange: #F58220;
+  --color-orange-deep: #D86A0E;
+
+  --color-ink-light: #FFFFFF;
+  --color-ink-soft: #C7D7EF;
+  --color-ink-muted: #8FA7CC;
+  --color-border-dark: rgba(255, 255, 255, 0.12);
+  --color-border-gold: rgba(244, 181, 43, 0.28);
+
+  --font-display-ar: "Amiri", Georgia, serif;
+  --font-body-ar: "Tajawal", system-ui, sans-serif;
+  --font-display-latin: "Playfair Display", Georgia, serif;
+  --font-body-latin: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono-num: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #061B45;
+    color: #ffffff;
+  }
+
+  html[dir="rtl"] body {
+    font-family: var(--font-body-ar);
+    background-color: #061B45;
+    color: #ffffff;
+  }
+
+  html[dir="ltr"] body {
+    font-family: var(--font-body-latin);
+    background-color: #061B45;
+    color: #ffffff;
+  }
+
+  html[dir="rtl"] .font-editorial {
+    font-family: var(--font-display-ar);
+    line-height: 1.24;
+  }
+
+  html[dir="ltr"] .font-editorial {
+    font-family: var(--font-display-latin);
+    line-height: 1.1;
+  }
+}
+
+.font-num {
+  font-family: var(--font-mono-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Luxury midnight royal-blue radial canvas */
+.bg-royal-stage {
+  background:
+    radial-gradient(1200px 600px at 85% -5%, rgba(245, 130, 32, 0.13), transparent 60%),
+    radial-gradient(1000px 600px at 10% 10%, rgba(11, 61, 120, 0.72), transparent 65%),
+    linear-gradient(180deg, #061B45 0%, #051639 100%);
+}
+
+.bg-zellige-luxe {
+  background-image:
+    radial-gradient(circle at 0 0, rgba(244, 181, 43, 0.11) 1.1px, transparent 1.1px),
+    radial-gradient(circle at 16px 16px, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.card-royal {
+  background: linear-gradient(160deg, rgba(11, 61, 120, 0.42) 0%, rgba(6, 27, 69, 0.82) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.card-royal:hover {
+  border-color: rgba(244, 181, 43, 0.42);
+}
+
+.gold-rule {
+  background: linear-gradient(90deg, transparent 0%, rgba(244, 181, 43, 0.55) 50%, transparent 100%);
+  height: 1px;
+}
+
+/* Date picker dark scheme so calendar icons stay crisp on midnight inputs */
+input[type="date"],
+select option {
+  color-scheme: dark;
+}
+
+select option {
+  background-color: #061B45;
+  color: #ffffff;
+}
+
+/* Refined dark scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #041230;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(244, 181, 43, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(244, 181, 43, 0.65);
+}
