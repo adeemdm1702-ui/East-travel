@@ -1,0 +1,35 @@
+
+name: Create East Travel Owner
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  create-owner:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Authenticate with Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/856935401957/locations/global/workloadIdentityPools/east-travel-github/providers/github-actions
+          service_account: east-travel-owner-bootstrap@east-travel-28a30.iam.gserviceaccount.com
+
+      - name: Install Firebase Admin
+        run: npm install --no-save --package-lock=false firebase-admin
+
+      - name: Create owner account
+        run: node scripts/bootstrap-owner.mjs
