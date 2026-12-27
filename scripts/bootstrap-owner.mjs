@@ -1,5 +1,5 @@
 
-import process from 'node:process';
+import crypto from 'node:crypto';
 import {
   initializeApp,
   applicationDefault,
@@ -22,10 +22,13 @@ const app = initializeApp({
 const auth = getAuth(app);
 const db = getFirestore(app);
 const lockRef = db.doc('_bootstrap_locks/primary_owner');
+const runId = crypto.randomUUID();
+
+let lockAcquired = false;
+let completed = false;
+let user = null;
 
 async function main() {
-  let user;
-
   await db.runTransaction(async (tx) => {
     const lock = await tx.get(lockRef);
     const owners = await tx.get(
@@ -34,21 +37,19 @@ async function main() {
         .limit(1)
     );
 
-    if (lock.exists) {
-      throw new Error('Bootstrap lock already exists. Stop for manual review.');
-    }
-
-    if (!owners.empty) {
-      throw new Error('An owner already exists. No changes made.');
-    }
+    if (lock.exists) throw new Error('Bootstrap lock exists. Manual review required.');
+    if (!owners.empty) throw new Error('An owner already exists.');
 
     tx.create(lockRef, {
+      runId,
       status: 'in_progress',
       ownerEmail,
       projectId,
       createdAt: FieldValue.serverTimestamp(),
     });
   });
+
+  lockAcquired = true;
 
   try {
     try {
@@ -57,9 +58,7 @@ async function main() {
       if (error.code !== 'auth/user-not-found') throw error;
     }
 
-    if (user?.disabled) {
-      throw new Error('The existing Auth account is disabled.');
-    }
+    if (user?.disabled) throw new Error('Owner Auth account is disabled.');
 
     if (!user) {
       user = await auth.createUser({
@@ -81,8 +80,8 @@ async function main() {
           .limit(1)
       );
 
-      if (!lock.exists || lock.data()?.status !== 'in_progress') {
-        throw new Error('Bootstrap lock is missing or changed.');
+      if (!lock.exists || lock.data()?.runId !== runId) {
+        throw new Error('Bootstrap lock ownership was lost.');
       }
 
       if (profile.exists || !owners.empty) {
@@ -119,17 +118,23 @@ async function main() {
       });
     });
 
+    completed = true;
     console.log('OWNER_CREATED');
     console.log(`Email: ${ownerEmail}`);
-    console.log('Use Firebase password reset to set the login password.');
-  } catch (error) {
-    await lockRef.set({
-      status: 'needs_manual_review',
-      error: String(error.message).slice(0, 300),
-      updatedAt: FieldValue.serverTimestamp(),
-    }, { merge: true });
-
-    throw error;
+    console.log(`UID: ${user.uid}`);
+    console.log('Set the password using Firebase password reset.');
+  } finally {
+    if (lockAcquired && !completed) {
+      await db.runTransaction(async (tx) => {
+        const lock = await tx.get(lockRef);
+        if (lock.exists && lock.data()?.runId === runId) {
+          tx.update(lockRef, {
+            status: 'needs_manual_review',
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+      });
+    }
   }
 }
 
