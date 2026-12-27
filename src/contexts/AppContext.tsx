@@ -1,4 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db } from '../firebase';
 import {
   initialActivityLogs,
   initialBookings,
@@ -115,7 +118,7 @@ interface AppContextValue {
   setAdminModule: (m: AdminModule) => void;
   session: DemoUserSession | null;
   loginDemo: (email: string, role?: StaffRole, name?: string) => void;
-  logoutDemo: () => void;
+  logoutDemo: () => Promise<void>;
 
   language: Language;
   setLanguage: (lang: Language) => void;
@@ -189,6 +192,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [view, setView] = useState<AppView>('public');
   const [adminModule, setAdminModule] = useState<AdminModule>('dashboard');
   const [session, setSession] = useState<DemoUserSession | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        if (!cancelled) {
+          setSession(null);
+          setView('public');
+        }
+        return;
+      }
+
+      try {
+        const profileRef = doc(db, 'staff_users', user.uid);
+        const profileSnap = await getDoc(profileRef);
+
+        if (cancelled) return;
+
+        if (!profileSnap.exists()) {
+          await signOut(auth);
+          if (!cancelled) {
+            setSession(null);
+            setView('public');
+          }
+          return;
+        }
+
+        const profile = profileSnap.data();
+        const allowedRoles: StaffRole[] = [
+          'owner',
+          'operations',
+          'sales',
+          'visa_officer',
+          'finance',
+        ];
+
+        if (
+          profile.active !== true ||
+          !allowedRoles.includes(profile.role as StaffRole)
+        ) {
+          await signOut(auth);
+          if (!cancelled) {
+            setSession(null);
+            setView('public');
+          }
+          return;
+        }
+
+        const role = profile.role as StaffRole;
+
+        setSession({
+          name: profile.name || user.displayName || user.email || 'EAST TRAVEL',
+          email: user.email || '',
+          role,
+          roleLabel: ROLE_LABELS[role],
+        });
+
+        setView('admin');
+        setAdminModule('dashboard');
+      } catch (error) {
+        console.error('Firebase session restoration failed:', error);
+
+        if (!cancelled) {
+          setSession(null);
+          setView('public');
+        }
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, []);
+  
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   useEffect(() => {
@@ -234,38 +313,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const loginDemo = useCallback(
     (email: string, role: StaffRole = 'owner', name?: string) => {
+      const user = auth.currentUser;
+
+      if (!user) {
+        setSession(null);
+        setView('public');
+        pushToast(
+          state.language === 'ar'
+            ? 'يرجى تسجيل الدخول بحساب Firebase'
+            : 'Firebase login required',
+          'error'
+        );
+        return;
+      }
+
       const displayName =
-        name ||
-        (role === 'owner'
-          ? 'طارق بن علي (Demo Owner)'
-          : role === 'sales'
-          ? 'إيمان رحماني (Demo Sales)'
-          : role === 'visa_officer'
-          ? 'هشام بوطالب (Demo Visa)'
-          : 'آمنة قدور (Demo Ops)');
+        name || user.displayName || user.email || 'EAST TRAVEL';
+
       setSession({
         name: displayName,
-        email: email || 'owner@easttravel.demo',
+        email: user.email || email,
         role,
         roleLabel: ROLE_LABELS[role],
       });
+
       setView('admin');
       setAdminModule('dashboard');
+
       pushToast(
         state.language === 'ar'
-          ? `تم الدخول التجريبي بنجاح — مرحباً ${displayName}`
+          ? `تم تسجيل الدخول بنجاح — مرحباً ${displayName}`
           : state.language === 'fr'
-          ? `Connexion Démo réussie — Bienvenue ${displayName}`
-          : `Demo sign-in successful — Welcome ${displayName}`,
+          ? `Connexion réussie — Bienvenue ${displayName}`
+          : `Login successful — Welcome ${displayName}`,
         'success'
       );
     },
     [pushToast, state.language]
   );
 
-  const logoutDemo = useCallback(() => {
-    setSession(null);
-    setView('public');
+  const logoutDemo = useCallback(async () => {
+    try {
+      await signOut(auth);
+    } finally {
+      setSession(null);
+      setView('public');
+      setAdminModule('dashboard');
+    }
   }, []);
 
   const setLanguage = useCallback((language: Language) => {
