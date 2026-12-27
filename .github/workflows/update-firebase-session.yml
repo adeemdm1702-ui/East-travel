@@ -1,0 +1,219 @@
+
+name: Update East Travel Firebase Session
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-session:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Update AppContext
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+
+          const file = 'src/contexts/AppContext.tsx';
+          let code = fs.readFileSync(file, 'utf8');
+
+          // 1. Add Firebase imports if missing
+          if (!code.includes("from 'firebase/auth'")) {
+            code = code.replace(
+              "import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';",
+              "import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';\nimport { onAuthStateChanged, signOut } from 'firebase/auth';\nimport { doc, getDoc } from 'firebase/firestore';\nimport { auth, db } from '../firebase';"
+            );
+          }
+
+          // 2. Update logout type
+          code = code.replace(
+            'logoutDemo: () => void;',
+            'logoutDemo: () => Promise<void>;'
+          );
+
+          // 3. Add Firebase session restoration
+          if (!code.includes('Firebase session restoration failed')) {
+            const sessionLine =
+              '  const [session, setSession] = useState<DemoUserSession | null>(null);';
+
+            const sessionEffect = `
+          
+            useEffect(() => {
+              let cancelled = false;
+
+              const unsubscribe = onAuthStateChanged(auth, async (user) => {
+                if (!user) {
+                  if (!cancelled) {
+                    setSession(null);
+                    setView('public');
+                  }
+                  return;
+                }
+
+                try {
+                  const profileRef = doc(db, 'staff_users', user.uid);
+                  const profileSnap = await getDoc(profileRef);
+
+                  if (cancelled) return;
+
+                  if (!profileSnap.exists()) {
+                    await signOut(auth);
+                    if (!cancelled) {
+                      setSession(null);
+                      setView('public');
+                    }
+                    return;
+                  }
+
+                  const profile = profileSnap.data();
+                  const allowedRoles: StaffRole[] = [
+                    'owner',
+                    'operations',
+                    'sales',
+                    'visa_officer',
+                    'finance',
+                  ];
+
+                  if (
+                    profile.active !== true ||
+                    !allowedRoles.includes(profile.role as StaffRole)
+                  ) {
+                    await signOut(auth);
+                    if (!cancelled) {
+                      setSession(null);
+                      setView('public');
+                    }
+                    return;
+                  }
+
+                  const role = profile.role as StaffRole;
+
+                  setSession({
+                    name: profile.name || user.displayName || user.email || 'EAST TRAVEL',
+                    email: user.email || '',
+                    role,
+                    roleLabel: ROLE_LABELS[role],
+                  });
+
+                  setView('admin');
+                  setAdminModule('dashboard');
+                } catch (error) {
+                  console.error('Firebase session restoration failed:', error);
+
+                  if (!cancelled) {
+                    setSession(null);
+                    setView('public');
+                  }
+                }
+              });
+
+              return () => {
+                cancelled = true;
+                unsubscribe();
+              };
+            }, []);
+            `;
+
+            if (!code.includes(sessionLine)) {
+              throw new Error('Session state line not found. No changes committed.');
+            }
+
+            code = code.replace(sessionLine, sessionLine + sessionEffect);
+          }
+
+          // 4. Replace loginDemo
+          if (!code.includes('Firebase login required')) {
+            const loginPattern =
+              /  const loginDemo = useCallback\([\s\S]*?\n  \);\n\n  const logoutDemo/;
+
+            const newLogin = `  const loginDemo = useCallback(
+              (email: string, role: StaffRole = 'owner', name?: string) => {
+                const user = auth.currentUser;
+
+                if (!user) {
+                  setSession(null);
+                  setView('public');
+                  pushToast(
+                    state.language === 'ar'
+                      ? 'يرجى تسجيل الدخول بحساب Firebase'
+                      : 'Firebase login required',
+                    'error'
+                  );
+                  return;
+                }
+
+                const displayName =
+                  name || user.displayName || user.email || 'EAST TRAVEL';
+
+                setSession({
+                  name: displayName,
+                  email: user.email || email,
+                  role,
+                  roleLabel: ROLE_LABELS[role],
+                });
+
+                setView('admin');
+                setAdminModule('dashboard');
+
+                pushToast(
+                  state.language === 'ar'
+                    ? \`تم تسجيل الدخول بنجاح — مرحباً \${displayName}\`
+                    : state.language === 'fr'
+                    ? \`Connexion réussie — Bienvenue \${displayName}\`
+                    : \`Login successful — Welcome \${displayName}\`,
+                  'success'
+                );
+              },
+              [pushToast, state.language]
+            );
+
+            const logoutDemo`;
+
+            if (!loginPattern.test(code)) {
+              throw new Error('Could not locate loginDemo. No changes committed.');
+            }
+
+            code = code.replace(loginPattern, newLogin);
+          }
+
+          // 5. Replace logout function
+          const logoutPattern =
+            /  const logoutDemo = useCallback\(\(\) => \{\s*setSession\(null\);\s*setView\('public'\);\s*\}, \[\]\);/;
+
+          if (logoutPattern.test(code)) {
+            code = code.replace(
+              logoutPattern,
+              `  const logoutDemo = useCallback(async () => {
+              try {
+                await signOut(auth);
+              } finally {
+                setSession(null);
+                setView('public');
+                setAdminModule('dashboard');
+              }
+            }, []);`
+            );
+          }
+
+          fs.writeFileSync(file, code);
+          console.log('AppContext Firebase session update completed.');
+          NODE
+
+      - name: Commit changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/contexts/AppContext.tsx
+          git diff --cached --quiet || git commit -m "Connect Firebase session in AppContext"
+          git push
